@@ -43,10 +43,17 @@ td.q.p{background:var(--okbg);color:var(--ok)}td.q.m{background:var(--badbg);col
 tr.pct td{font-weight:700;font-size:13px;background:var(--card)}
 th.qh{cursor:help;padding:8px 4px}
 th.qh.e{box-shadow:inset 0 -3px 0 var(--y)}
-.worst{display:grid;gap:10px;margin:14px 0 0}
-.worst div{border-left:5px solid var(--bad);background:var(--card);padding:10px 12px}
-.worst b{font:800 15px/1.3 var(--head)}
-.worst p{margin:4px 0 0;font-size:14px}
+.worst{display:grid;gap:4px;margin:12px 0 0}
+.worst details{border-left:5px solid var(--bad);background:var(--card)}
+.worst summary{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none}
+.worst summary::-webkit-details-marker{display:none}
+.worst summary b{font:800 18px/1 var(--head);color:var(--bad);font-variant-numeric:tabular-nums}
+.worst summary span{font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.worst summary i{font-style:normal;font-size:13px;color:var(--mute);white-space:nowrap}
+.worst details[open] summary span{white-space:normal}
+.worst .in{padding:0 12px 10px 86px;font-size:14px}
+.worst .in p{margin:4px 0 0}
+.more{margin:8px 0 0}.more button{font:600 13px var(--body);background:none;border:0;padding:0;color:var(--mute);text-decoration:underline;cursor:pointer}
 .note{color:var(--mute);font-size:13px;margin:8px 0 0}
 .open{margin:18px 0 0;border:3px solid var(--fg);padding:14px}
 .open h2{margin:0 0 4px}
@@ -217,18 +224,23 @@ function render(lessons, rows, G) {
     for (let i = 1; i <= nq; i++) if (done[i] && right[i] < done[i]) worst.push({ i, p: right[i] / done[i], miss: done[i] - right[i] });
     worst.sort((a, b) => a.p - b.p || b.miss - a.miss);
     if (worst.length) {
-      const hard = worst.filter(w => w.p < 0.8);
-      h += `<h2>Трудные вопросы группы</h2><p class="note" style="margin:0">Вопросы, где верно ответили меньше 80% группы. Разберите их в начале следующего занятия.</p><div class="worst">` + (hard.length ? hard.slice(0, 6) : worst.slice(0, 3)).map(w => {
+      // одна строка на вопрос (а не на ученика): процент верных по всей группе. Сначала пять худших, остальные по кнопке.
+      const hard = worst.filter(w => w.p < 0.8), list = hard.length ? hard : worst.slice(0, 3);
+      const line = w => {
         const q = qrow(w.i); const wp = Object.entries(wrongPick[w.i]).sort((a, b) => b[1] - a[1])[0];
-        const ok = q ? L[q.ok] : "";
-        const optTxt = (letter) => q ? q.o[L.indexOf(letter)] : "";
-        return `<div><b>Вопрос ${w.i}${q ? ` · ${esc(q.tag)}` : ""}: верно ${Math.round(w.p * 100)}% (ошиблись ${w.miss})</b>` +
-          (q ? `<p>${esc(q.q)}</p><p>Верный ответ: <b>${ok}</b> «${esc(q.o[q.ok])}».${wp ? ` Чаще всего ошибочно выбирали <b>${esc(wp[0])}</b> «${esc(optTxt(wp[0]) || "")}».` : ""}</p>` : "") + `</div>`;
-      }).join("") + `</div>`;
+        const optTxt = letter => q ? q.o[L.indexOf(letter)] : "";
+        return `<details><summary><b>${Math.round(w.p * 100)}%</b><span>Вопрос ${w.i}${q ? ` · ${esc(q.q)}` : ""}</span><i>ошиблись ${w.miss} из ${done[w.i]}</i></summary>` +
+          (q ? `<div class="in"><p>${esc(q.tag)}. Верный ответ: <b>${L[q.ok]}</b> «${esc(q.o[q.ok])}».</p>${wp ? `<p>Чаще всего ошибочно выбирали <b>${esc(wp[0])}</b> «${esc(optTxt(wp[0]) || "")}» (${wp[1]} чел.).</p>` : ""}</div>` : "") + `</details>`;
+      };
+      const top = 5;
+      h += `<h2>Трудные вопросы группы</h2><p class="note" style="margin:0">${hard.length ? `Вопросы, где верно ответили меньше 80% группы: ${hard.length}. ` : ""}Слева процент верных ответов по всей группе. Нажмите на строку, чтобы увидеть верный ответ и частую ошибку. Разберите их в начале следующего занятия.</p>` +
+        `<div class="worst">${list.slice(0, top).map(line).join("")}<div id="wrest" style="display:none">${list.slice(top).map(line).join("")}</div></div>` +
+        (list.length > top ? `<p class="more"><button type="button" id="wmore">Показать ещё ${list.length - top}</button></p>` : "");
     }
   }
   out.innerHTML = h;
   out.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { cur = b.dataset.l; render(lessons, rows, G); });
+  const wm = document.getElementById("wmore"); if (wm) wm.onclick = () => { document.getElementById("wrest").style.display = "contents"; wm.parentNode.remove(); };
 }
 
 document.getElementById("refresh").onclick = load;
