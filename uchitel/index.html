@@ -48,6 +48,20 @@ th.qh.e{box-shadow:inset 0 -3px 0 var(--y)}
 .worst b{font:800 15px/1.3 var(--head)}
 .worst p{margin:4px 0 0;font-size:14px}
 .note{color:var(--mute);font-size:13px;margin:8px 0 0}
+.open{margin:18px 0 0;border:3px solid var(--fg);padding:14px}
+.open h2{margin:0 0 4px}
+.open p{margin:0 0 10px;font-size:14px}
+.open .ls{display:flex;flex-wrap:wrap;gap:8px}
+.open .ls button{font:600 14px var(--body);background:var(--bg);color:var(--fg);border:1.5px solid var(--fg);padding:9px 12px;cursor:pointer;text-align:left}
+.open .ls button[aria-pressed="true"]{background:var(--y);color:#0e0e0e;border-color:#0e0e0e;font-weight:700;cursor:default}
+.open .ls button:disabled{opacity:.6}
+.open .err{color:var(--bad);font-weight:600;margin:10px 0 0}
+.who3{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin:10px 0 0}
+.who3 div{background:var(--card);padding:10px 12px;border-top:5px solid var(--line)}
+.who3 .ab{border-color:var(--mute)}.who3 .lo2{border-color:var(--bad)}.who3 .un{border-color:var(--mid)}
+.who3 b{font:800 15px/1.3 var(--head);display:block;margin-bottom:4px}
+.who3 ul{margin:0;padding-left:18px;font-size:14px}
+.who3 span{color:var(--mute);font-size:13px}
 .msg{margin:40px 0;padding:18px;border:3px solid var(--fg);font-size:16px}
 footer{margin:40px 0 30px;color:var(--mute);font-size:12px}
 </style>
@@ -57,6 +71,7 @@ footer{margin:40px 0 30px;color:var(--mute);font-size:12px}
 <main class="wrap">
 <div class="tabs gt" id="gtabs" hidden></div>
 <div class="bar"><button type="button" id="refresh">Обновить</button><span id="upd"></span></div>
+<div id="open"></div>
 <div id="out"></div>
 <footer>Zarul Auto. Данные обновляются сами раз в полторы минуты, пока страница открыта. Ученик отправляет итог после каждых пяти ответов и в конце урока.</footer>
 </main>
@@ -67,7 +82,10 @@ const key = location.hash.replace(/^#/, "").trim();
 const out = document.getElementById("out");
 const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const QS = {};      // вопросы урока: questions.json
-let DATA = null, cur = null, gsel = null;
+let DATA = null, cur = null, gsel = null, LESSONS = [];   // LESSONS: готовые уроки курса (lessons.json)
+async function lessonsList() {
+  try { const r = await fetch("../lessons.json", { cache: "no-cache" }); if (r.ok) LESSONS = await r.json(); } catch (e) {}
+}
 
 async function questions(lesson) {
   if (QS[lesson] !== undefined) return QS[lesson];
@@ -98,7 +116,7 @@ async function load() {
   if (!gsel || !gs.some(g => g.code === gsel)) gsel = gs.some(g => g.code === saved) ? saved : gs[0].code;
   document.getElementById("upd").textContent = "обновлено в " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
   const lessons = [...new Set(DATA.rows.map(r => r.lesson))].sort((a, b) => (+a || 0) - (+b || 0));
-  await Promise.all(lessons.map(questions));
+  await Promise.all(lessons.map(questions).concat(LESSONS.length ? [] : [lessonsList()]));
   show();
 }
 
@@ -115,11 +133,33 @@ function show() {
   const rows = DATA.rows.filter(r => r.code === gsel);
   const lessons = [...new Set(rows.map(r => r.lesson))].sort((a, b) => (+a || 0) - (+b || 0));
   if (!cur || !lessons.includes(cur)) cur = lessons[lessons.length - 1] || null;
+  openBox(G);
   render(lessons, rows, G);
 }
 
+// Какой урок открыт ученикам группы. Бланк у учеников один на весь курс: он показывает урок, который открыл учитель.
+let openErr = "";
+function openBox(G) {
+  const box = document.getElementById("open"), now = +G.open || 1;
+  const list = LESSONS.length ? LESSONS : [{ n: now, title: "" }];
+  box.innerHTML = `<div class="open"><h2>Ученикам открыт урок ${now}</h2>` +
+    `<p>Перед занятием нажмите нужный урок. У учеников в телефоне бланк сам переключится на него. Следующие уроки для них закрыты.</p>` +
+    `<div class="ls">${list.map(l => `<button type="button" data-n="${l.n}" aria-pressed="${l.n === now}">Урок ${l.n}${l.title ? ". " + esc(l.title) : ""}${l.n === now ? " · открыт" : ""}</button>`).join("")}</div>` +
+    (openErr ? `<p class="err">${esc(openErr)}</p>` : "") + `</div>`;
+  box.querySelectorAll("button").forEach(b => b.onclick = async () => {
+    const n = +b.dataset.n; if (n === now) return;
+    if (!confirm(`Открыть урок ${n} группе «${G.name}»?`)) return;
+    box.querySelectorAll("button").forEach(x => x.disabled = true); b.textContent = "Открываем…"; openErr = "";
+    try {
+      const j = await (await fetch(API, { method: "POST", body: JSON.stringify({ key, action: "open", code: G.code, lesson: n }) })).json();
+      if (j.ok) G.open = j.open; else openErr = j.error || "Не получилось открыть урок.";
+    } catch (e) { openErr = "Нет связи: урок не открыт. Проверьте интернет и нажмите ещё раз."; }
+    openBox(G);
+  });
+}
+
 function render(lessons, rows, G) {
-  if (!rows.length) { out.innerHTML = `<div class="msg">Пока нет ни одного ответа. Ученики вводят код группы <b>${esc(G.code)}</b> в бланке в телефоне, и их результаты появятся здесь.</div>`; return; }
+  if (!rows.length) { out.innerHTML = `<div class="msg">Пока нет ни одного ответа. Ученики открывают бланк по QR-коду со слайда, вводят код группы <b>${esc(G.code)}</b>, и их результаты появятся здесь.</div>`; return; }
   const names = [...new Set(rows.map(r => r.name))].sort((a, b) => a.localeCompare(b, "ru"));
   const by = {}; rows.forEach(r => { by[r.name + "\u0001" + r.lesson] = r; });
   // 1. ученики × уроки
@@ -138,7 +178,22 @@ function render(lessons, rows, G) {
     const Q = QS[cur];
     const nq = Q ? Q.rows.length : Math.max(0, ...rows.filter(r => r.lesson === cur).map(r => r.total));
     const qrow = n => Q && Q.rows.find(x => x.n === n);
-    h += `<h2>Урок ${esc(cur)}${Q ? `. ${esc(Q.title)}` : ""}: ответы по вопросам</h2><div class="tabs">${lessons.map(l => `<button type="button" data-l="${esc(l)}" aria-pressed="${l === cur}">Урок ${esc(l)}</button>`).join("")}</div>`;
+    h += `<h2>Урок ${esc(cur)}${Q ? `. ${esc(Q.title)}` : ""}</h2><div class="tabs">${lessons.map(l => `<button type="button" data-l="${esc(l)}" aria-pressed="${l === cur}">Урок ${esc(l)}</button>`).join("")}</div>`;
+    // кто не был (есть в группе по другим урокам, а за этот урок ответов нет), кто ниже проходного, кто не дошёл до конца
+    const absent = [], low = [], unfin = [];
+    names.forEach(n => {
+      const r = by[n + "\u0001" + cur];
+      if (!r) { absent.push(esc(n)); return; }
+      const p = r.nex ? r.ex / r.nex : (r.total ? r.good / r.total : 0);
+      if (r.left > 0) unfin.push(`${esc(n)} <span>без ответа ${r.left} из ${r.total}</span>`);
+      else if (p < 0.8) low.push(`${esc(n)} <span>экзамен ${r.ex} из ${r.nex}</span>`);
+    });
+    const ul = a => a.length ? `<ul>${a.map(x => `<li>${x}</li>`).join("")}</ul>` : `<span>никого</span>`;
+    h += `<div class="who3"><div class="ab"><b>Не были на уроке: ${absent.length}</b>${ul(absent)}</div>` +
+      `<div class="lo2"><b>Ниже проходного: ${low.length}</b>${ul(low)}</div>` +
+      `<div class="un"><b>Не дошли до конца: ${unfin.length}</b>${ul(unfin)}</div></div>` +
+      `<p class="note">«Не были»: ученик отвечал на других уроках, а за этот ответов нет (для урока 1 список пуст: группа только собирается). «Ниже проходного»: в вопросах экзамена меньше 80% верных.</p>` +
+      `<h2>Ответы по вопросам</h2>`;
     h += `<div class="scroll"><table><thead><tr><th>Ученик</th>`;
     for (let i = 1; i <= nq; i++) { const q = qrow(i); h += `<th class="qh${q && q.e ? " e" : ""}" title="${q ? esc(q.tag + ": " + q.q) : ""}">${i}</th>`; }
     h += `</tr></thead><tbody>`;
@@ -162,7 +217,8 @@ function render(lessons, rows, G) {
     for (let i = 1; i <= nq; i++) if (done[i] && right[i] < done[i]) worst.push({ i, p: right[i] / done[i], miss: done[i] - right[i] });
     worst.sort((a, b) => a.p - b.p || b.miss - a.miss);
     if (worst.length) {
-      h += `<h2>Чаще всего ошибаются</h2><div class="worst">` + worst.slice(0, 3).map(w => {
+      const hard = worst.filter(w => w.p < 0.8);
+      h += `<h2>Трудные вопросы группы</h2><p class="note" style="margin:0">Вопросы, где верно ответили меньше 80% группы. Разберите их в начале следующего занятия.</p><div class="worst">` + (hard.length ? hard.slice(0, 6) : worst.slice(0, 3)).map(w => {
         const q = qrow(w.i); const wp = Object.entries(wrongPick[w.i]).sort((a, b) => b[1] - a[1])[0];
         const ok = q ? L[q.ok] : "";
         const optTxt = (letter) => q ? q.o[L.indexOf(letter)] : "";
