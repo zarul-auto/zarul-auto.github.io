@@ -100,7 +100,10 @@ async function questions(lesson) {
   catch (e) { QS[lesson] = null; }
   return QS[lesson];
 }
-function cls(p) { return p >= 0.95 ? "hi" : p >= 0.8 ? "mi" : "lo"; }
+// Цвет и «ниже проходного» считаются одинаково: по вопросам экзамена, с теми же порогами, что на слайде итога урока
+// (цель: 95% с округлением, проходной: 80% с округлением вверх; для 16 вопросов это 15 и 13, для 40: 38 и 32).
+function marks(r) { return r.nex ? [r.ex, r.nex] : [r.good, r.total]; }
+function clsN(got, of) { return !of ? "lo" : got >= Math.round(of * 0.95) ? "hi" : got >= Math.ceil(of * 0.8) ? "mi" : "lo"; }
 function parseAns(s) {   // "1:Б+ 2:А- 3:В?" → {1:{a:"Б",ok:true},...}
   const m = {};
   String(s).split(" ").forEach(t => { const x = /^(\d+):(.)(.)$/.exec(t); if (x) m[+x[1]] = { a: x[2], ok: x[3] === "+" ? true : x[3] === "-" ? false : null }; });
@@ -175,11 +178,11 @@ function render(lessons, rows, G) {
     let sum = 0, cnt = 0;
     h += `<tr><td>${esc(n)}</td>` + lessons.map(l => {
       const r = by[n + "\u0001" + l]; if (!r) return `<td class="sc"><span>—</span></td>`;
-      const p = r.total ? r.good / r.total : 0; sum += p; cnt++;
-      return `<td class="sc ${cls(p)}" title="неверно ${r.bad}, без ответа ${r.left}"><b>${r.good} из ${r.total}</b><span>экзамен ${r.ex} из ${r.nex}${r.left ? ` · не отв. ${r.left}` : ""}</span></td>`;
-    }).join("") + (cnt ? `<td class="sc ${cls(sum / cnt)}"><b>${Math.round(sum / cnt * 100)}%</b></td>` : `<td>—</td>`) + `</tr>`;
+      const [got, of] = marks(r); sum += got; cnt += of;
+      return `<td class="sc ${clsN(got, of)}" title="неверно ${r.bad}, без ответа ${r.left}"><b>${r.good} из ${r.total}</b><span>экзамен ${r.ex} из ${r.nex}${r.left ? ` · не отв. ${r.left}` : ""}</span></td>`;
+    }).join("") + (cnt ? `<td class="sc ${clsN(sum, cnt)}"><b>${Math.round(sum / cnt * 100)}%</b></td>` : `<td>—</td>`) + `</tr>`;
   });
-  h += `</tbody></table></div><p class="note">Зелёный: 95% и больше (уровень цели курса 38–40 из 40), жёлтый: 80–94% (сдаст, но запас маленький), красный: меньше 80% (ниже проходного 32 из 40).</p>`;
+  h += `</tbody></table></div><p class="note">Цвет считается по вопросам экзамена. Зелёный: уровень цели курса (15–16 из 16, на пробном экзамене 38–40 из 40). Жёлтый: сдаст, но запас маленький (13–14 из 16, на пробном 32–37). Красный: ниже проходного. «Среднее»: доля верных ответов на вопросы экзамена за все уроки.</p>`;
   // 2. один урок по вопросам
   if (cur) {
     const Q = QS[cur];
@@ -191,15 +194,15 @@ function render(lessons, rows, G) {
     names.forEach(n => {
       const r = by[n + "\u0001" + cur];
       if (!r) { absent.push(esc(n)); return; }
-      const p = r.nex ? r.ex / r.nex : (r.total ? r.good / r.total : 0);
+      const [got, of] = marks(r);
       if (r.left > 0) unfin.push(`${esc(n)} <span>без ответа ${r.left} из ${r.total}</span>`);
-      else if (p < 0.8) low.push(`${esc(n)} <span>экзамен ${r.ex} из ${r.nex}</span>`);
+      else if (clsN(got, of) === "lo") low.push(`${esc(n)} <span>экзамен ${r.ex} из ${r.nex}</span>`);
     });
     const ul = a => a.length ? `<ul>${a.map(x => `<li>${x}</li>`).join("")}</ul>` : `<span>никого</span>`;
     h += `<div class="who3"><div class="ab"><b>Не были на уроке: ${absent.length}</b>${ul(absent)}</div>` +
       `<div class="lo2"><b>Ниже проходного: ${low.length}</b>${ul(low)}</div>` +
       `<div class="un"><b>Не дошли до конца: ${unfin.length}</b>${ul(unfin)}</div></div>` +
-      `<p class="note">«Не были»: ученик отвечал на других уроках, а за этот ответов нет (для урока 1 список пуст: группа только собирается). «Ниже проходного»: в вопросах экзамена меньше 80% верных.</p>` +
+      `<p class="note">«Не были»: ученик отвечал на других уроках, а за этот ответов нет (для урока 1 список пуст: группа только собирается). «Ниже проходного»: в вопросах экзамена меньше 80% верных (красная клетка в таблице выше).</p>` +
       `<h2>Ответы по вопросам</h2>`;
     h += `<div class="scroll"><table><thead><tr><th>Ученик</th>`;
     for (let i = 1; i <= nq; i++) { const q = qrow(i); h += `<th class="qh${q && q.e ? " e" : ""}" title="${q ? esc(q.tag + ": " + q.q) : ""}">${i}</th>`; }
