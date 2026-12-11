@@ -27,10 +27,8 @@
 .sent.ok{color:var(--ok)}.sent.wait{color:var(--mute)}.sent.bad{color:var(--bad)}
 
 /* Бланк в телефоне в стиле курса «Дорога»: чёрная шапка с жёлто-чёрной полосой, квадратные углы, жёлтый единственный акцент */
-:root{--bg:#ffffff;--fg:#0e0e0e;--mute:#5b5b55;--line:#dcdcd6;--card:#f6f6f2;--y:#FFD400;--ok:#1e9e4a;--bad:#d63a2f;--sel:#0e0e0e;--selfg:#ffffff;
+:root{color-scheme:light;--bg:#ffffff;--fg:#0e0e0e;--mute:#5b5b55;--line:#dcdcd6;--card:#f6f6f2;--y:#FFD400;--ok:#1e9e4a;--bad:#d63a2f;--sel:#0e0e0e;--selfg:#ffffff;
 --head:"Inter Tight","Arial Black",system-ui,sans-serif;--body:"Golos Text",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111110;--fg:#f2f2ee;--mute:#a3a39b;--line:#33332f;--card:#1b1b19;--ok:#3fcf6e;--bad:#ff6b5f;--sel:#FFD400;--selfg:#0e0e0e;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#111110;--fg:#f2f2ee;--mute:#a3a39b;--line:#33332f;--card:#1b1b19;--ok:#3fcf6e;--bad:#ff6b5f;--sel:#FFD400;--selfg:#0e0e0e;color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font:16px/1.4 var(--body);-webkit-tap-highlight-color:transparent}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:#0e0e0e}
