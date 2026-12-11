@@ -70,6 +70,14 @@ th.qh.e{box-shadow:inset 0 -3px 0 var(--y)}
 .who3 span{color:var(--mute);font-size:13px}
 .msg{margin:40px 0;padding:18px;border:3px solid var(--fg);font-size:16px}
 footer{margin:40px 0 30px;color:var(--mute);font-size:12px}
+.svc{margin:14px 0 0;border:1.5px solid var(--line);padding:10px 14px}
+.svc summary{cursor:pointer;font-weight:600}
+.svc p{margin:10px 0;font-size:14px;color:var(--mute);max-width:70ch}
+.svc .ls{display:flex;flex-wrap:wrap;gap:8px}
+.svc .ls button{font:600 14px var(--body);background:var(--bg);color:var(--fg);border:1.5px solid var(--fg);padding:8px 12px;cursor:pointer}
+.svc .ls button:disabled{opacity:.5}
+.svc .err{color:var(--bad);font-weight:600}
+.svc .note{color:var(--fg)}
 </style>
 </head>
 <body>
@@ -182,6 +190,11 @@ function render(lessons, rows, G) {
     }).join("") + (cnt ? `<td class="sc ${clsN(sum, cnt)}"><b>${Math.round(sum / cnt * 100)}%</b></td>` : `<td>—</td>`) + `</tr>`;
   });
   h += `</tbody></table></div><p class="note">Цвет считается по вопросам экзамена. Зелёный: уровень цели курса (15–16 из 16, на пробном экзамене 38–40 из 40). Жёлтый: сдаст, но запас маленький (13–14 из 16, на пробном 32–37). Красный: ниже проходного. «Среднее»: доля верных ответов на вопросы экзамена за все уроки.</p>`;
+  // сервис: ученик сменил телефон (имя привязано к первому телефону), ссылка учителя попала к посторонним
+  h += `<details class="svc"><summary>Ученик сменил телефон или бланк пишет «имя занято»</summary><p>Имя ученика привязано к телефону, с которого он вошёл первым: так никто не отправит ответы под чужим именем. Если у ученика новый телефон, нажмите его имя, и он войдёт заново. Ответы ученика сохранятся.</p>` +
+    `<div class="ls">${names.map(n => `<button type="button" data-reset="${esc(n)}">${esc(n)}</button>`).join("")}</div><p class="err" id="rmsg"></p></details>` +
+    `<details class="svc"><summary>Моя ссылка попала к посторонним</summary><p>Эта страница открывается по ссылке без пароля: кто знает ссылку, видит ваши группы и может открыть им урок. Если ссылка ушла не туда, смените её. Старая перестанет работать сразу, новую нужно будет сохранить.</p>` +
+    `<div class="ls"><button type="button" id="newkey">Сменить мою ссылку</button></div><p class="err" id="kmsg"></p></details>`;
   // 2. один урок по вопросам
   if (cur) {
     const Q = QS[cur];
@@ -241,11 +254,42 @@ function render(lessons, rows, G) {
     }
   }
   out.innerHTML = h;
+  out.querySelectorAll("[data-reset]").forEach(b => b.onclick = async () => {
+    const n = b.dataset.reset, m = document.getElementById("rmsg");
+    if (!confirm(`Разрешить ученику «${n}» войти с нового телефона?`)) return;
+    b.disabled = true; m.textContent = "";
+    try {
+      const j = await (await fetch(API, { method: "POST", body: JSON.stringify({ key, action: "reset", code: G.code, name: n }) })).json();
+      m.className = j.ok ? "note" : "err";
+      m.textContent = j.ok ? `Готово. Пусть «${n}» откроет бланк, нажмёт «не ты?» и введёт имя и код группы заново.` : (j.error || "Не получилось.");
+    } catch (e) { m.className = "err"; m.textContent = "Нет связи. Проверьте интернет и нажмите ещё раз."; }
+    b.disabled = false;
+  });
+  const nk = document.getElementById("newkey");
+  if (nk) nk.onclick = async () => {
+    const m = document.getElementById("kmsg");
+    if (!confirm("Сменить ссылку? Старая перестанет работать сразу, на всех ваших устройствах. Новую нужно будет сохранить.")) return;
+    nk.disabled = true; m.textContent = "";
+    try {
+      const j = await (await fetch(API, { method: "POST", body: JSON.stringify({ key, action: "newKey" }) })).json();
+      if (j.ok) { try { sessionStorage.setItem("zarul-newkey", "1"); } catch (e) {} location.hash = j.key; return; }
+      m.textContent = j.error || "Не получилось.";
+    } catch (e) { m.textContent = "Нет связи. Проверьте интернет и нажмите ещё раз."; }
+    nk.disabled = false;
+  };
   out.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { cur = b.dataset.l; render(lessons, rows, G); });
   const wm = document.getElementById("wmore"); if (wm) wm.onclick = () => { document.getElementById("wrest").style.display = "contents"; wm.parentNode.remove(); };
 }
 
 document.getElementById("refresh").onclick = load;
+try {
+  if (sessionStorage.getItem("zarul-newkey")) {
+    sessionStorage.removeItem("zarul-newkey");
+    const d = document.createElement("div"); d.className = "msg";
+    d.innerHTML = `<b>Ссылка изменена.</b> Старая больше не работает. Сохраните новую (добавьте в закладки или отправьте себе):<br><b style="word-break:break-all">${esc(location.href)}</b>`;
+    out.parentNode.insertBefore(d, out);
+  }
+} catch (e) {}
 addEventListener("hashchange", () => location.reload());
 load();
 setInterval(() => { if (!document.hidden) load(); }, 90000);   // раз в 1,5 минуты: бережём лимит Google

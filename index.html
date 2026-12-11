@@ -103,6 +103,12 @@ const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == n
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const ol = $("rows"), reg = $("reg"), who = $("who"), res = $("res"), wait = $("wait"), tabs = $("tabs");
 
+// Метка телефона: имя в группе привязывается к телефону, с которого его ввели первым, чужой его результат не перепишет.
+let TOK = lsGet("zarul-tok", "");
+if (!/^[a-z0-9]{24}$/.test(TOK)) {
+  const a = new Uint8Array(24); (self.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => a[i] = Math.random() * 256);
+  TOK = Array.from(a, x => "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36]).join(""); lsSet("zarul-tok", TOK);
+}
 let ST = lsGet(SKEY, null);            // ученик: {name, code, group}, один раз на весь курс
 let OPEN = +lsGet("zarul-open", 1) || 1; // урок, открытый учителем (последнее, что знаем)
 let D = null, S = {}, KEY = "";         // данные урока, ответы ученика, ключ хранилища урока
@@ -142,7 +148,9 @@ function paint() {
   }
   STATS = { good, bad, left, ex, nex: D.nex, total: D.rows.length };
   const sentTxt = !ST ? "" : sendState === "ok" && !dirty ? "Результат отправлен учителю." : sendState === "wait" ? "Отправляем учителю…"
-    : sendState === "bad" ? "Пока не отправлено: нет связи. Отправим сами, когда она появится." : "";
+    : sendState === "bad" ? "Пока не отправлено: нет связи. Отправим сами, когда она появится."
+    : sendState === "taken" ? "Результат не принят: это имя в группе уже занято с другого телефона. Если у тебя новый телефон, скажи учителю, он разрешит вход. Если это не ты, нажми «не ты?» и напиши своё имя и фамилию."
+    : sendState === "closed" ? "Результат не принят: этот урок учитель ещё не открыл группе." : "";
   res.innerHTML = `<h2>Итог урока ${esc(D.block)}</h2>` +
     `<div class="tot"><div class="g"><b>${good}</b><span>верно</span></div><div class="r"><b>${bad}</b><span>неверно</span></div></div>` +
     `<p>${left ? `Без ответа ещё ${left} из ${D.rows.length}.` : `Отвечено на все ${D.rows.length} вопросов.`}</p>` +
@@ -160,7 +168,7 @@ function paint() {
 function payload() {
   const answers = [];
   for (const r of D.rows) { const a = S[r.n]; if (a == null) continue; answers.push({ n: r.n, a, ok: shown(r) ? a === r.ok : null }); }
-  return Object.assign({ code: ST.code, name: ST.name, lesson: D.block, answers }, STATS);
+  return Object.assign({ code: ST.code, name: ST.name, tok: TOK, lesson: D.block, answers }, STATS);
 }
 
 // Отправка бережёт лимиты Google: после каждого 5-го ответа, после последнего и когда ученик сворачивает бланк;
@@ -169,11 +177,12 @@ async function send() {
   if (!ST || !D || !Object.keys(S).length || busy) return;
   busy = true; dirty = false; sendState = "wait"; paint();
   const body = JSON.stringify(payload()), key = sentKey();
-  let ok = false;
-  try { const r = await fetch(API, { method: "POST", body }); const j = await r.json(); ok = !!j.ok; } catch (e) { ok = false; }
-  busy = false; sendState = ok ? "ok" : "bad";
+  let ok = false, refused = "";
+  try { const r = await fetch(API, { method: "POST", body }); const j = await r.json(); ok = !!j.ok; if (!ok && (j.code === "taken" || j.code === "closed")) refused = j.code; } catch (e) { ok = false; }
+  busy = false; sendState = ok ? "ok" : refused || "bad";
   try { localStorage.setItem(key, ok ? "1" : "0"); } catch (e) {}
   paint();
+  if (refused) { dirty = false; clearTimeout(sendTimer); return; }      // сервер отказал: повторять бесполезно, ученик видит причину
   if (!ok) { dirty = true; clearTimeout(sendTimer); sendTimer = setTimeout(send, [20, 60, 180][Math.min(tries++, 2)] * 1000); }
   else { tries = 0; if (dirty) queueSend(true); }
 }
@@ -273,6 +282,12 @@ reg.addEventListener("submit", async ev => {
     const j = await (await fetch(API + "?check=" + encodeURIComponent(code))).json();
     if (!j.ok) { err.textContent = "Такой группы нет. Проверь код у учителя."; btn.disabled = false; btn.textContent = "Начать"; return; }
     group = j.group; open = +j.lesson || 1;
+    btn.textContent = "Записываем…";
+    const k = await (await fetch(API, { method: "POST", body: JSON.stringify({ action: "join", code, name, tok: TOK }) })).json();
+    if (!k.ok && k.code === "taken") {
+      err.textContent = "Это имя в группе уже занято с другого телефона. Если у тебя новый телефон, скажи учителю, он разрешит вход. Если это не ты, напиши своё имя и фамилию.";
+      btn.disabled = false; btn.textContent = "Начать"; return;
+    }
   } catch (e) { /* нет интернета: принимаем код как есть, проверит таблица */ }
   flush();
   ST = { name, code, group }; lsSet(SKEY, ST); OPEN = open; lsSet("zarul-open", OPEN); lastCheck = Date.now();
