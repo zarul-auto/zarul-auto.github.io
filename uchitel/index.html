@@ -175,8 +175,25 @@ function openBox(G) {
   });
 }
 
+const KEYBOX = `<details class="svc"><summary>Моя ссылка попала к посторонним</summary><p>Эта страница открывается по ссылке без пароля: кто знает ссылку, видит ваши группы и может открыть им урок. Если ссылка ушла не туда, смените её. Старая перестанет работать сразу, новую нужно будет сохранить.</p>` +
+    `<div class="ls"><button type="button" id="newkey">Сменить мою ссылку</button></div><p class="err" id="kmsg"></p></details>`;
+function keyBtn() {
+  const nk = document.getElementById("newkey");
+  if (nk) nk.onclick = async () => {
+    const m = document.getElementById("kmsg");
+    if (!confirm("Сменить ссылку? Старая перестанет работать сразу, на всех ваших устройствах. Новую нужно будет сохранить.")) return;
+    nk.disabled = true; m.textContent = "";
+    try {
+      const j = await (await fetch(API, { method: "POST", body: JSON.stringify({ key, action: "newKey" }) })).json();
+      if (j.ok) { try { sessionStorage.setItem("zarul-newkey", "1"); } catch (e) {} location.hash = j.key; return; }
+      m.textContent = j.error || "Не получилось.";
+    } catch (e) { m.textContent = "Нет связи. Проверьте интернет и нажмите ещё раз."; }
+    nk.disabled = false;
+  };
+}
+
 function render(lessons, rows, G) {
-  if (!rows.length) { out.innerHTML = `<div class="msg">Пока нет ни одного ответа. Ученики открывают бланк по QR-коду со слайда, вводят код группы <b>${esc(G.code)}</b>, и их результаты появятся здесь.</div>`; return; }
+  if (!rows.length) { out.innerHTML = `<div class="msg">Пока нет ни одного ответа. Ученики открывают бланк по QR-коду со слайда, вводят код группы <b>${esc(G.code)}</b>, и их результаты появятся здесь.</div>` + KEYBOX; keyBtn(); return; }
   const names = [...new Set(rows.map(r => r.name))].sort((a, b) => a.localeCompare(b, "ru"));
   const by = {}; rows.forEach(r => { by[r.name + "\u0001" + r.lesson] = r; });
   // 1. ученики × уроки
@@ -192,9 +209,7 @@ function render(lessons, rows, G) {
   h += `</tbody></table></div><p class="note">Цвет считается по вопросам экзамена. Зелёный: уровень цели курса (15–16 из 16, на пробном экзамене 38–40 из 40). Жёлтый: сдаст, но запас маленький (13–14 из 16, на пробном 32–37). Красный: ниже проходного. «Среднее»: доля верных ответов на вопросы экзамена за все уроки.</p>`;
   // сервис: ученик сменил телефон (имя привязано к первому телефону), ссылка учителя попала к посторонним
   h += `<details class="svc"><summary>Ученик сменил телефон или бланк пишет «имя занято»</summary><p>Имя ученика привязано к телефону, с которого он вошёл первым: так никто не отправит ответы под чужим именем. Если у ученика новый телефон, нажмите его имя, и он войдёт заново. Ответы ученика сохранятся.</p>` +
-    `<div class="ls">${names.map(n => `<button type="button" data-reset="${esc(n)}">${esc(n)}</button>`).join("")}</div><p class="err" id="rmsg"></p></details>` +
-    `<details class="svc"><summary>Моя ссылка попала к посторонним</summary><p>Эта страница открывается по ссылке без пароля: кто знает ссылку, видит ваши группы и может открыть им урок. Если ссылка ушла не туда, смените её. Старая перестанет работать сразу, новую нужно будет сохранить.</p>` +
-    `<div class="ls"><button type="button" id="newkey">Сменить мою ссылку</button></div><p class="err" id="kmsg"></p></details>`;
+    `<div class="ls">${names.map(n => `<button type="button" data-reset="${esc(n)}">${esc(n)}</button>`).join("")}</div><p class="err" id="rmsg"></p></details>` + KEYBOX;
   // 2. один урок по вопросам
   if (cur) {
     const Q = QS[cur];
@@ -265,18 +280,7 @@ function render(lessons, rows, G) {
     } catch (e) { m.className = "err"; m.textContent = "Нет связи. Проверьте интернет и нажмите ещё раз."; }
     b.disabled = false;
   });
-  const nk = document.getElementById("newkey");
-  if (nk) nk.onclick = async () => {
-    const m = document.getElementById("kmsg");
-    if (!confirm("Сменить ссылку? Старая перестанет работать сразу, на всех ваших устройствах. Новую нужно будет сохранить.")) return;
-    nk.disabled = true; m.textContent = "";
-    try {
-      const j = await (await fetch(API, { method: "POST", body: JSON.stringify({ key, action: "newKey" }) })).json();
-      if (j.ok) { try { sessionStorage.setItem("zarul-newkey", "1"); } catch (e) {} location.hash = j.key; return; }
-      m.textContent = j.error || "Не получилось.";
-    } catch (e) { m.textContent = "Нет связи. Проверьте интернет и нажмите ещё раз."; }
-    nk.disabled = false;
-  };
+  keyBtn();
   out.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { cur = b.dataset.l; render(lessons, rows, G); });
   const wm = document.getElementById("wmore"); if (wm) wm.onclick = () => { document.getElementById("wrest").style.display = "contents"; wm.parentNode.remove(); };
 }
